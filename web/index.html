@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Measure from photos</title>
+    <meta name="description" content="Body measurements from a front and side photo, worked out in your browser." />
+    <style>
+      :root {
+        --bg: #fbfaf9;
+        --surface: #ffffff;
+        --text: #1c1917;
+        --muted: #6b6560;
+        --line: #e7e3df;
+        --accent: #ea580c;
+        --accent-text: #ffffff;
+        --error: #b91c1c;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141210;
+          --surface: #1d1a17;
+          --text: #f2efec;
+          --muted: #a8a19a;
+          --line: #34302c;
+          --accent: #fb923c;
+          --accent-text: #1c1917;
+          --error: #f87171;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+      h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+      .lede { color: var(--muted); margin: 0 0 28px; max-width: 60ch; }
+      .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .slot {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        aspect-ratio: 3 / 4;
+        border: 1.5px dashed var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        overflow: hidden;
+        cursor: pointer;
+      }
+      .slot:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .slot.has-photo { border-style: solid; }
+      .slot input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+      .slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      .slot-label {
+        position: relative;
+        margin: 10px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--surface) 88%, transparent);
+        pointer-events: none;
+      }
+      .slot-label strong { display: block; font-size: 14px; }
+      .slot-label span { color: var(--muted); font-size: 12.5px; }
+      .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 20px; }
+      label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 550; font-size: 14px; }
+      .input-wrap { position: relative; }
+      .input-wrap input {
+        width: 140px;
+        height: 40px;
+        padding: 0 38px 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+      }
+      .input-wrap span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+      button {
+        height: 40px;
+        padding: 0 18px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--accent-text);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.6; cursor: progress; }
+      button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      #status { min-height: 1.5em; margin: 14px 0 0; color: var(--muted); }
+      #status[data-tone="error"] { color: var(--error); }
+      .tips { margin: 24px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13.5px; }
+      .tips li { padding-left: 14px; position: relative; }
+      .tips li::before { content: ""; position: absolute; left: 0; top: 0.65em; width: 5px; height: 5px; border-radius: 50%; background: var(--line); }
+      #results { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 24px; align-items: start; }
+      #results[hidden] { display: none; }
+      table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+      th, td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+      th[scope="row"], thead th:first-child { text-align: left; font-weight: 450; }
+      thead th { color: var(--muted); font-weight: 500; font-size: 13px; }
+      #results-note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+      canvas { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+      .privacy { margin-top: 40px; color: var(--muted); font-size: 12.5px; }
+      @media (max-width: 600px) {
+        #results { grid-template-columns: 1fr; }
+        canvas { max-width: 240px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Measure from photos</h1>
+      <p class="lede">
+        Add a full-length photo from the front and one from the side, and your height. Measurements are worked out on this
+        device; the photos aren't uploaded.
+      </p>
+
+      <form id="measure-form" novalidate>
+        <div class="photos">
+          <label class="slot" id="front-slot">
+            <input id="front-input" type="file" accept="image/*" capture="environment" aria-label="Front photo" />
+            <img id="front-preview" alt="" hidden />
+            <span class="slot-label"><strong>Front</strong><span>Facing the camera, head to feet in frame</span></span>
+          </label>
+          <label class="slot" id="side-slot">
+            <input id="side-input" type="file" accept="image/*" capture="environment" aria-label="Side photo (optional)" />
+            <img id="side-preview" alt="" hidden />
+            <span class="slot-label"><strong>Side, optional</strong><span>Turned to the left, arms straight down</span></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <label class="field">
+            Height
+            <span class="input-wrap">
+              <input id="height" type="number" inputmode="decimal" min="50" max="250" step="0.1" placeholder="e.g. 170" required />
+              <span>cm</span>
+            </span>
+          </label>
+          <button id="submit" type="submit">Get measurements</button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+
+      <ul class="tips">
+        <li>Stand 2 to 3 m from the camera, held at waist height, against a plain wall.</li>
+        <li>Wear fitted clothes. Take off hats and bulky shoes; every measurement is scaled from your height.</li>
+        <li>Front: arms slightly away from the body. Side: arms hanging straight down, not in front of you.</li>
+      </ul>
+
+      <section id="results" hidden aria-label="Measurements">
+        <div>
+          <table>
+            <thead><tr><th>Measurement</th><th>cm</th><th>in</th></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+          <p id="results-note"></p>
+        </div>
+        <canvas id="outline" aria-label="Front photo with the detected body outline" hidden></canvas>
+      </section>
+
+      <p class="privacy">These are estimates from photos. Check important measurements with a tape before cutting.</p>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

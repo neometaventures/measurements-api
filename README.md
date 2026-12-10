@@ -1,124 +1,64 @@
-# AI-Based Human Body Measurement System for Tailoring & Fashion E-Commerce
+# Live Measurements API
 
-## Server Setup
+Body measurements for tailoring from a front photo, an optional side photo and the person's height.
 
-1. Clone the repository, `cd` into the folder
-2. Run the following, ensure first that `uv` is installed
+Two ways to use it, both with the same method and the same MediaPipe model (Pose Landmarker heavy, `mediapipe` 1.3.0):
+
+- **`POST /upload_images`**: a Flask API that measures on the server.
+- **`/`**: a web page that measures in the browser. The photos never leave the device. It only needs static hosting (it's served by the Flask app too).
+
+## Run
+
 ```bash
-uv venv
 uv sync
+uv run app.py          # http://localhost:8001 (PORT to change)
 ```
-3. For running the project, use 
-`uv run app.py`
 
+The model (about 30 MB) downloads to `models/` on first start. Set `POSE_MODEL_PATH` to use another copy.
 
-This project is a real-time body measurement API built with **Flask**, **MediaPipe**, **OpenCV**, and **PyTorch**. By analyzing **front and side pose images** of a person, it calculates accurate human body measurements useful for tailoring, clothing size prediction, and virtual fitting rooms.
+## API
 
-> 📸 Just send **front and side pose images** (captured using a smartphone or webcam) to this API, and receive key body measurements in centimeters — perfect for fashion retail platforms and tailor-made garment businesses.
+`POST /upload_images`, `multipart/form-data`:
 
----
-
-## Features
-
-- Real-time image-based body measurement
-- AI-powered depth estimation using **MiDaS**
-- Measurement accuracy with a deviation of **±2-3 cm**
-- Calibrates scale using an **A4 paper** as a reference object
-- Easily integratable into fashion e-commerce or tailoring platforms
-- No external APIs — runs entirely on your local or server environment
-
----
-
-
-## Libraries Used
-
-| Library         | Purpose                                                                 |
-|----------------|-------------------------------------------------------------------------|
-| `Flask`        | To expose a simple HTTP API                                             |
-| `OpenCV`       | For image processing and contour detection                              |
-| `MediaPipe`    | For pose landmark detection (shoulders, hips, etc.)                     |
-| `PyTorch`      | For AI-based **depth estimation** using [MiDaS](https://github.com/isl-org/MiDaS) |
-| `torchvision`  | Support for model loading & image transformations                       |
-
----
-
-# How It Works
-
-1. Detects key landmarks using **MediaPipe Pose** (shoulders, hips, knees, ankles).
-2. Uses **A4 paper** in the image to calibrate real-world scale from pixels.
-3. Enhances width and depth estimation using the **MiDaS depth AI model**.
-4. Calculates measurements using geometric approximations (**elliptical body model**).
-5. Returns measurement data in **JSON format**.
-
-
-## How to Run
+| Field | |
+|---|---|
+| `front` | Front photo, head to feet in frame (required) |
+| `left_side` | Side photo, turned to the left, arms straight down (optional, improves chest, waist and hip) |
+| `height_cm` | Height in cm, 50 to 250 (default 152) |
 
 ```bash
-pip install -r requirements.txt
-python app.py
+curl -F front=@front.jpeg -F left_side=@left_side.jpeg -F height_cm=170 http://localhost:8001/upload_images
 ```
 
+Response:
 
-# API Endpoint
-
-**POST** `/upload_images`
-
-> ℹ️ For reference, see the images placed  in the root directory.
-
----
-##  Request
-Send a `multipart/form-data` **POST** request with the following fields:
-
-- **`front_image`**: JPEG/PNG image captured from the front *(required)*
-- **`side_image`** *(optional)*: JPEG/PNG image from the side *(for better accuracy)*
-- **`user_height_cm`** : Real height of the person (in cm) for more precise calibration
-
----
-
-###  Example using `curl`
-
-```bash
-curl -X POST http://localhost:8001/upload_images \
-  -F "front=@front.jpeg" \
-  -F "left_side=@left_side.jpeg" \
-  -F "height_cm=170"
+```json
+{
+  "measurements": {
+    "shoulder_width": 45.2, "chest_circumference": 90.5, "waist": 87.6, "hip": 112.0,
+    "neck": 41.0, "arm_length": 55.8, "shirt_length": 74.2, "trouser_length": 103.7,
+    "thigh_circumference": 52.0, "chest_width": 30.7, "waist_width": 32.2,
+    "hip_width": 40.0, "neck_width": 13.0, "thigh": 16.6
+  },
+  "debug_info": { "user_height_cm": 170.0, "side_used": true }
+}
 ```
 
-# Measurements Provided
+All values are in cm. When the pose can't be measured the API returns 400 with `{"error", "pose": "front", "code": "INVALID_POSE"}`.
 
-| **Measurement Name**     | **Description**                                                   |
-|--------------------------|-------------------------------------------------------------------|
-| `shoulder_width`         | Distance between left and right shoulders                        |
-| `chest_width`            | Width at chest level                                              |
-| `chest_circumference`    | Estimated chest circumference                                     |
-| `waist_width`            | Width at waist level                                              |
-| `waist`                  | Estimated waist circumference                                     |
-| `hip_width`              | Distance between left and right hips                             |
-| `hip_circumference`      | Estimated hip circumference *(if side image is given)*           |
+## How it works
 
----
+1. MediaPipe finds the body landmarks and a person mask in each photo.
+2. The distance from the top of the head (top of the mask) to the ankle bones (landmarks) sets the cm-per-pixel scale, taken as 95.85% of the given height (the ankle bone sits at about 4.15% of stature in the ANSUR II survey). Measuring to the mask's lowest row instead would count the shoe soles and the toes, which reach further down the photo the more they point at the camera.
+3. Widths are read from the mask at torso levels set by the landmarks: chest just below the armpits, waist at the narrowest point (or at the usual waist level when the outline doesn't narrow), hip at the widest point above the crotch.
+4. The side photo gives depths at the same levels. Where an arm hangs in front of the body and hides the front edge, the depth is twice the distance from the back edge to the shoulder-to-hip line. Without a side photo, typical depth-to-width ratios are used.
+5. Rounds come from an ellipse of that width and depth. For chest, waist and hip it is scaled up to the torso's boxier shape (waist and hip factors and all depth ratios from the 4,082 men of the ANSUR II survey; the chest factor is assumed from those two, as ANSUR measures chest breadth with the caliper pressed onto the rib cage); neck and thigh are taken as circles. The arm length runs from the acromion, over the elbow, to the wrist. The trouser length (outseam) runs from the waist to the floor under the heels.
 
-> 📌 **Note:**  
-> The system uses **AI depth maps** and **contour-based width detection**.  
-> Final measurements may have a **±2–3 cm variance** depending on image quality and user alignment.
+These are estimates. Fitted clothes, a plain background and the camera at waist height help; check important measurements with a tape.
 
+## Files
 
-# Integration in Fashion E-Commerce
-
-This solution is plug-and-play for:
-
-- **E-commerce brands** offering size suggestions or virtual try-ons.
-- **Tailoring platforms** wanting remote client measurements.
-- **Clothing manufacturers** personalizing size charts for customers.
-- **Fashion mobile apps** for custom-fitted clothing suggestions.
-
-Simply integrate this API into your frontend — mobile or web — to collect two photos and retrieve exact measurements.
-
-
-## 🤝 Contributions
-
-PRs and suggestions are welcome! Fork this repo, raise an issue, or open a pull request.
-
-## 📜 License
-
-MIT License. Feel free to use this for personal or commercial projects — just give credit.
+- `app.py`: the Flask API, and serves `web/`.
+- `measure.py`: the measuring method.
+- `web/measure.js`: the same method for the browser; keep it in step with `measure.py`.
+- `web/app.js`, `web/index.html`: the browser page.
