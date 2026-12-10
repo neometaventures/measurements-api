@@ -79,7 +79,7 @@ options:
       // path/to/wasm/root
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
     );
-    const poseLandmarker = await poseLandmarker.createFromOptions(
+    const poseLandmarker = await PoseLandmarker.createFromOptions(
         vision,
         {
           baseOptions: {
